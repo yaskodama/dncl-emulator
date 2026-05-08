@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>DNCL Emulator (Debugger) by Yasushi Kodama.</title>
+<style>
+  body {
+    background-color: black;
+    color: #BBBBBB;
+    font-family: monospace;
+    margin: 0;
+    padding: 0;
+  }
+  h1, h2 {
+    color: #BBBBBB;
+    text-align: center;
+    margin: 10px 0;
+  }
+  .wrap {
+    width: 1180px;
+    margin: 16px auto 0;
+  }
+
+  /* Toolbar */
+  #toolbar { text-align: center; margin: 0 auto 12px; }
+  #toolbar button, #ctrl button {
+    background: #222; color: #BBBBBB;
+    border: 1px solid #444;
+    font-family: monospace; font-size: 13px;
+    padding: 4px 10px; margin: 2px;
+    cursor: pointer;
+  }
+  #toolbar button:hover, #ctrl button:hover { background: #333; }
+  #toolbar button.active { background: #4a6; color:#000; border-color:#4a6; }
+
+  /* Control buttons */
+  #ctrl { text-align:center; margin: 12px 0; }
+  #ctrl button.run     { background:#163; color:#cfc; border-color:#4a6; }
+  #ctrl button.debug   { background:#136; color:#9cf; border-color:#48a; }
+  #ctrl button.step    { background:#222; color:#cfc; }
+  #ctrl button.cont    { background:#222; color:#9f9; }
+  #ctrl button.over    { background:#222; color:#cfc; }
+  #ctrl button.stop    { background:#511; color:#fcc; border-color:#a44; }
+  #ctrl button.clear   { background:#222; }
+  #ctrl button:disabled { opacity:0.35; cursor:not-allowed; }
+
+  /* Pane grid */
+  .panes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .pane {
+    background: #000;
+    border: 2px solid #444;
+    box-shadow: 0 0 10px rgba(0,255,0,0.5);
+    padding: 0;
+  }
+  .pane h3 {
+    margin: 0; padding: 6px 10px;
+    color: #cfc; background: #111;
+    border-bottom: 1px solid #333;
+    font-size: 13px;
+    display: flex; justify-content: space-between;
+  }
+  .pane h3 small { color:#888; font-weight:normal; }
+
+  /* Editor */
+  .editor-wrap {
+    display: flex;
+    height: 380px;
+    overflow: hidden;
+    background: #000;
+  }
+  .gutter {
+    width: 44px;
+    background: #0a0a0a;
+    color: #555;
+    border-right: 1px solid #222;
+    padding: 10px 0;
+    overflow: hidden;
+    user-select: none;
+    font-family: monospace;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .gutter-inner {
+    will-change: transform;
+  }
+  .gline {
+    height: 21px;          /* font-size 14 * line-height 1.5 */
+    line-height: 21px;
+    padding: 0 6px 0 4px;
+    text-align: right;
+    cursor: pointer;
+    white-space: nowrap;
+    position: relative;
+  }
+  .gline:hover { background: #1a1a1a; color:#aaa; }
+  .gline.bp     { color: #f88; }
+  .gline.bp::before {
+    content: '●';
+    color: #f33;
+    position: absolute; left: 4px; top: 0;
+    font-size: 14px;
+  }
+  .gline.cur {
+    background: #022;
+    color: #cfc;
+  }
+  .gline.cur::after {
+    content: '▶';
+    color: #cf6;
+    position: absolute; right: 26px; top: 0;
+  }
+  #editor {
+    flex: 1;
+    background: #000;
+    color: #BBBBBB;
+    font-family: monospace;
+    font-size: 14px;
+    line-height: 1.5;
+    padding: 10px;
+    border: none;
+    outline: none;
+    resize: none;
+    white-space: pre;
+    overflow: auto;
+    box-sizing: border-box;
+    tab-size: 2;
+  }
+
+  /* Output area */
+  #output {
+    height: 380px;
+    color: #BBBBBB;
+    font-family: monospace;
+    font-size: 14px;
+    line-height: 1.5;
+    padding: 10px;
+    box-sizing: border-box;
+    white-space: pre-wrap;
+    overflow: auto;
+    background: #000;
+  }
+  #output .err   { color: #f88; }
+  #output .info  { color: #8df; }
+  #output .input { color: #ff8; }
+  #output .pause { color: #cf6; }
+
+  /* Lower panels: vars / stack */
+  .lower {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .panel-body {
+    height: 200px;
+    overflow: auto;
+    padding: 8px 10px;
+    background: #050505;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .panel-body table { border-collapse: collapse; width: 100%; }
+  .panel-body td, .panel-body th {
+    text-align: left; padding: 2px 8px 2px 0;
+    vertical-align: top;
+  }
+  .panel-body th {
+    color: #888; font-weight: normal;
+    border-bottom: 1px solid #222;
+    padding-bottom: 4px;
+  }
+  .panel-body .scope-title {
+    color: #cf6; margin: 8px 0 4px;
+    border-top: 1px solid #222; padding-top: 6px;
+  }
+  .panel-body .scope-title:first-child { border-top:none; padding-top:0; margin-top:0; }
+  .panel-body .vname  { color: #fc8; }
+  .panel-body .vval   { color: #BBBBBB; }
+  .panel-body .vtype  { color: #678; font-size:11px; }
+  .panel-body .empty  { color: #555; font-style: italic; }
+
+  .panel-body .frame {
+    padding: 4px 8px;
+    margin: 2px 0;
+    border-left: 2px solid #444;
+    color: #aaa;
+  }
+  .panel-body .frame.top { border-left-color: #cf6; color: #cfc; background:#022; }
+  .panel-body .frame .fname { color: #9cf; }
+  .panel-body .frame .fline { color: #888; font-size:11px; }
+
+  /* Help */
+  details {
+    width: 1180px;
+    margin: 14px auto;
+    background: #0a0a0a;
+    border: 1px solid #333;
+    padding: 10px 14px;
+  }
+  details summary { cursor: pointer; color: #cfc; font-size: 14px; }
+  details pre, details code { color: #BBBBBB; }
+  details table { border-collapse: collapse; margin: 6px 0; }
+  details table td, details table th {
+    border: 1px solid #333;
+    padding: 4px 8px;
+    vertical-align: top;
+  }
+  details h4 { color:#cfc; margin: 12px 0 4px; }
+
+  #footer { color:#888; text-align:center; font-size:12px; margin: 18px 0; }
+</style>
+</head>
+<body>
+
+<h1>DNCL Emulator <span style="color:#888">— 大学入試センター試験手順記述標準言語</span></h1>
+
+<div class="wrap">
+
+<div id="toolbar">
+  <button onclick="loadSample('hello',event)">Hello</button>
+  <button onclick="loadSample('sum',event)">1〜N の合計</button>
+  <button onclick="loadSample('fib',event)">フィボナッチ</button>
+  <button onclick="loadSample('max',event)">最大値</button>
+  <button onclick="loadSample('linear',event)">線形探索</button>
+  <button onclick="loadSample('binsearch',event)">二分探索</button>
+  <button onclick="loadSample('bubble',event)">バブルソート</button>
+  <button onclick="loadSample('prime',event)">素数判定</button>
+  <button onclick="loadSample('factorial',event)">階乗(再帰)</button>
+  <button onclick="loadSample('kuku',event)">九九表</button>
+  <button onclick="loadSample('coin',event)">硬貨の組合せ</button>
+  <button onclick="loadSample('avg',event)">平均と分散</button>
+</div>
+
+<div class="panes">
+  <div class="pane">
+    <h3>
+      プログラム（DNCL）
+      <small>行番号クリック＝ブレークポイント</small>
+    </h3>
+    <div class="editor-wrap">
+      <div class="gutter" id="gutter"><div class="gutter-inner" id="gutter-inner"></div></div>
+      <textarea id="editor" spellcheck="false" wrap="off"></textarea>
+    </div>
+  </div>
+  <div class="pane">
+    <h3>実行結果 / 入出力</h3>
+    <div id="output"></div>
+  </div>
+</div>
+
+<div class="lower">
+  <div class="pane">
+    <h3>変数 (Variables) <small id="varScope">— 停止時に表示</small></h3>
+    <div id="vars" class="panel-body"><div class="empty">（実行中・未開始）</div></div>
+  </div>
+  <div class="pane">
+    <h3>コールスタック</h3>
+    <div id="stack" class="panel-body"><div class="empty">—</div></div>
+  </div>
+</div>
+
+<div id="ctrl">
+  <button class="run"   id="btnRun"   onclick="runProgram(false)">▶ 実行</button>
+  <button class="debug" id="btnDebug" onclick="runProgram(true)">🐞 デバッグ開始</button>
+  <button class="step"  id="btnStep"  onclick="dbgStep()"     disabled>⏭ ステップ</button>
+  <button class="over"  id="btnOver"  onclick="dbgStepOver()" disabled>⏯ ステップオーバー</button>
+  <button class="cont"  id="btnCont"  onclick="dbgContinue()" disabled>⏵ 続行</button>
+  <button class="stop"  id="btnStop"  onclick="stopProgram()" disabled>⏹ 停止</button>
+  <button class="clear" onclick="clearOutput()">出力消去</button>
+  <button class="clear" onclick="clearBP()">BP全消去</button>
+  <span style="color:#888;margin-left:14px;">F5=実行 / F9=BP切替 / F10=ステップオーバー / F11=ステップ</span>
+</div>
+</div>
+
+<details>
+<summary>▼ DNCL 文法早見表（クリックで展開）</summary>
+
+<h4>基本書式</h4>
+<ul>
+  <li>全角・半角どちらの記号も使えます（<code>＋－×÷＝≠≦≧（）［］「」</code> もOK）。</li>
+  <li>代入は <code>←</code> または <code>&lt;-</code> が使えます。</li>
+  <li>コメントは <code>#</code> または <code>//</code>。文字列は <code>"…"</code> または <code>「…」</code>。</li>
+</ul>
+
+<h4>表示</h4>
+<pre>「合計は」と goukei と「です」を表示する
+x、y、z を表示する
+改行を表示する</pre>
+
+<h4>条件分岐</h4>
+<pre>もし 点数 ≧ 60 ならば
+   「合格」を表示する
+そうでなければ
+   「不合格」を表示する
+を実行する</pre>
+
+<h4>繰り返し（増加／減少）</h4>
+<pre>i を 1 から 10 まで 1 ずつ増やしながら
+   合計 ← 合計 + i
+を繰り返す
+
+i を 10 から 1 まで 1 ずつ減らしながら
+   i を表示する
+を繰り返す</pre>
+
+<h4>条件繰り返し（前判定／後判定）</h4>
+<pre>x &lt; 100 の間
+   x ← x × 2
+を繰り返す
+
+繰り返し
+   x ← x + 1
+を、x ≧ 10 になるまで実行する</pre>
+
+<h4>配列・関数・入力</h4>
+<pre>Tensu ← {80, 65, 92, 71, 58}        # 0番目から
+i を 0 から 要素数(Tensu) - 1 まで 1 ずつ増やしながら
+   Tensu[i] を表示する
+を繰り返す
+
+関数 階乗(n) を
+   もし n ≦ 1 ならば
+      戻り値 ← 1
+   そうでなければ
+      戻り値 ← n × 階乗(n - 1)
+   を実行する
+と定義する
+
+n ← キーボード入力</pre>
+
+<h4>論理演算と比較</h4>
+<table>
+<tr><th>記号</th><th>意味</th></tr>
+<tr><td><code>かつ</code> / <code>&amp;&amp;</code></td><td>論理積</td></tr>
+<tr><td><code>または</code> / <code>||</code></td><td>論理和</td></tr>
+<tr><td><code>でない</code> / <code>!</code></td><td>否定</td></tr>
+<tr><td><code>=</code> / <code>==</code></td><td>等しい</td></tr>
+<tr><td><code>≠</code> / <code>!=</code></td><td>等しくない</td></tr>
+<tr><td><code>≦</code> / <code>&lt;=</code></td><td>以下</td></tr>
+<tr><td><code>≧</code> / <code>&gt;=</code></td><td>以上</td></tr>
+</table>
+
+<h4>組み込み関数</h4>
+<table>
+<tr><th>関数</th><th>意味</th></tr>
+<tr><td><code>要素数(arr)</code></td><td>配列の要素数</td></tr>
+<tr><td><code>絶対値(x)</code></td><td>絶対値</td></tr>
+<tr><td><code>二乗(x)</code></td><td>x の二乗</td></tr>
+<tr><td><code>平方根(x)</code></td><td>平方根</td></tr>
+<tr><td><code>整数(x)</code> / <code>切り捨て(x)</code></td><td>小数切り捨て</td></tr>
+<tr><td><code>切り上げ(x)</code> / <code>四捨五入(x)</code></td><td>—</td></tr>
+<tr><td><code>商(a,b)</code> / <code>余り(a,b)</code></td><td>整数除算と剰余</td></tr>
+<tr><td><code>乱数(n)</code></td><td>0〜n-1 の整数乱数</td></tr>
+</table>
+
+<h4>デバッガの使い方</h4>
+<ul>
+  <li>行番号をクリックして <b>ブレークポイント</b>（赤丸）を設定。</li>
+  <li><b>🐞 デバッグ開始</b>: 1行目で停止します。</li>
+  <li><b>⏭ ステップ</b>: 1文進めます（関数呼び出しの中にも入ります）。</li>
+  <li><b>⏯ ステップオーバー</b>: 関数呼び出しは1ステップで進めます。</li>
+  <li><b>⏵ 続行</b>: 次のブレークポイントまで一気に実行。</li>
+  <li>停止中は左下の <b>変数</b> 欄でローカル／グローバル変数を確認できます。</li>
+  <li>右下の <b>コールスタック</b> で再帰の深さや呼び出し関係が見られます。</li>
+</ul>
+
+<p style="color:#888">
+※ 実際のセンター試験／共通テストの問題コードはそのまま貼り付けて実行できます。
+全角・半角の混在、波括弧 <code>{ }</code> や角括弧 <code>[ ]</code> 配列リテラル、
+インデントの <code>│</code> 文字なども許容します。
+</p>
+</details>
+
+<h2>DNCL Emulator with Debugger 05/08/2026 by Yasushi Kodama.</h2>
+<div id="footer">
+  <a href="../" style="color:#888">↩ Top に戻る</a>
+  &nbsp;|&nbsp;
+  <a href="../basic-emu/index-pc20.html" style="color:#888">BASIC Emulator</a>
+  &nbsp;|&nbsp;
+  <a href="../mini-ml/" style="color:#888">Mini ML</a>
+</div>
+
+<script src="dncl.js"></script>
+<script>
+/* ============================================================
+ *  Sample programs
+ * ============================================================ */
+const SAMPLES = {
+
+hello:
+`# はじめての DNCL
+「こんにちは、世界」を表示する
+「DNCL の世界へようこそ」を表示する`,
+
+sum:
+`# 1 から N までの合計
+N ← 100
+goukei ← 0
+i を 1 から N まで 1 ずつ増やしながら
+   goukei ← goukei + i
+を繰り返す
+「1から」と N と「までの合計は」と goukei と「です」を表示する`,
+
+fib:
+`# フィボナッチ数列の最初の 15 項
+N ← 15
+a ← 0
+b ← 1
+i を 1 から N まで 1 ずつ増やしながら
+   a を表示する
+   tmp ← a + b
+   a ← b
+   b ← tmp
+を繰り返す`,
+
+max:
+`# 配列の最大値を求める
+Tensu ← {72, 38, 91, 56, 84, 67, 100, 25, 88, 47}
+saidai ← Tensu[0]
+i を 1 から 要素数(Tensu) - 1 まで 1 ずつ増やしながら
+   もし Tensu[i] > saidai ならば
+      saidai ← Tensu[i]
+   を実行する
+を繰り返す
+「最大値は」と saidai と「です」を表示する`,
+
+linear:
+`# 線形探索（指定値が何番目にあるか）
+A ← {3, 8, 12, 5, 19, 7, 14, 6, 21, 9}
+sagasu ← 19
+basho ← -1
+i を 0 から 要素数(A) - 1 まで 1 ずつ増やしながら
+   もし A[i] = sagasu ならば
+      basho ← i
+   を実行する
+を繰り返す
+もし basho ≧ 0 ならば
+   「値 」と sagasu と「 は 」と basho と「 番目に見つかりました」を表示する
+そうでなければ
+   「見つかりませんでした」を表示する
+を実行する`,
+
+binsearch:
+`# 二分探索（昇順配列）
+A ← {2, 5, 8, 13, 21, 34, 55, 89, 144, 233}
+target ← 55
+left ← 0
+right ← 要素数(A) - 1
+basho ← -1
+left ≦ right の間
+   mid ← 商(left + right, 2)
+   もし A[mid] = target ならば
+      basho ← mid
+      left ← right + 1     # ループを終了させる
+   そうでなければ
+      もし A[mid] < target ならば
+         left ← mid + 1
+      そうでなければ
+         right ← mid - 1
+      を実行する
+   を実行する
+を繰り返す
+もし basho ≧ 0 ならば
+   target と「 は インデックス 」と basho と「 にあります」を表示する
+そうでなければ
+   「見つかりませんでした」を表示する
+を実行する`,
+
+bubble:
+`# バブルソート（昇順）
+A ← {5, 2, 8, 1, 9, 3, 7, 4, 6}
+n ← 要素数(A)
+i を 0 から n - 2 まで 1 ずつ増やしながら
+   j を 0 から n - i - 2 まで 1 ずつ増やしながら
+      もし A[j] > A[j + 1] ならば
+         tmp     ← A[j]
+         A[j]    ← A[j + 1]
+         A[j + 1] ← tmp
+      を実行する
+   を繰り返す
+を繰り返す
+i を 0 から n - 1 まで 1 ずつ増やしながら
+   A[i] を表示する
+を繰り返す`,
+
+prime:
+`# 2 から N までの素数を列挙
+N ← 50
+gyou ← ""
+n を 2 から N まで 1 ずつ増やしながら
+   sosuu ← 真
+   i を 2 から n - 1 まで 1 ずつ増やしながら
+      もし 余り(n, i) = 0 ならば
+         sosuu ← 偽
+      を実行する
+   を繰り返す
+   もし sosuu ならば
+      gyou ← gyou + n + " "
+   を実行する
+を繰り返す
+gyou を表示する`,
+
+factorial:
+`# 関数（再帰呼び出し）で階乗を計算
+関数 階乗(n) を
+   もし n ≦ 1 ならば
+      戻り値 ← 1
+   そうでなければ
+      戻り値 ← n × 階乗(n - 1)
+   を実行する
+と定義する
+
+i を 1 から 10 まで 1 ずつ増やしながら
+   i と「! = 」と 階乗(i) を表示する
+を繰り返す`,
+
+kuku:
+`# 九九表
+i を 1 から 9 まで 1 ずつ増やしながら
+   gyou ← ""
+   j を 1 から 9 まで 1 ずつ増やしながら
+      kotae ← i × j
+      もし kotae < 10 ならば
+         gyou ← gyou + "  " + kotae
+      そうでなければ
+         gyou ← gyou + " " + kotae
+      を実行する
+   を繰り返す
+   gyou を表示する
+を繰り返す`,
+
+coin:
+`# 何通りの硬貨の組合せで N 円を作れるか
+# 500, 100, 50, 10 円硬貨
+N ← 730
+kazu ← 0
+g500 を 0 から 商(N, 500) まで 1 ずつ増やしながら
+   g100 を 0 から 商(N - g500 × 500, 100) まで 1 ずつ増やしながら
+      g50 を 0 から 商(N - g500 × 500 - g100 × 100, 50) まで 1 ずつ増やしながら
+         nokori ← N - g500 × 500 - g100 × 100 - g50 × 50
+         もし 余り(nokori, 10) = 0 ならば
+            kazu ← kazu + 1
+         を実行する
+      を繰り返す
+   を繰り返す
+を繰り返す
+N と「円を作る方法は」と kazu と「通りあります」を表示する`,
+
+avg:
+`# 平均と分散
+T ← {62, 75, 88, 91, 54, 73, 80, 67, 95, 70}
+n ← 要素数(T)
+
+# 平均
+goukei ← 0
+i を 0 から n - 1 まで 1 ずつ増やしながら
+   goukei ← goukei + T[i]
+を繰り返す
+heikin ← goukei / n
+
+# 分散
+sa ← 0
+i を 0 から n - 1 まで 1 ずつ増やしながら
+   sa ← sa + (T[i] - heikin) × (T[i] - heikin)
+を繰り返す
+bunsan ← sa / n
+
+「平均 = 」と heikin を表示する
+「分散 = 」と bunsan を表示する
+「標準偏差 = 」と 平方根(bunsan) を表示する`
+
+};
+
+const DEFAULT = SAMPLES.sum;
+
+/* ============================================================
+ *  Editor + Gutter (line numbers, breakpoints, current line)
+ * ============================================================ */
+const editorEl     = document.getElementById('editor');
+const gutterEl     = document.getElementById('gutter');
+const gutterInner  = document.getElementById('gutter-inner');
+const breakpoints  = new Set();   // 1-based line numbers
+let   currentLine  = 0;
+
+function lineCount(text) {
+  if (text === '') return 1;
+  let c = 1;
+  for (const ch of text) if (ch === '\n') c++;
+  return c;
+}
+
+function updateGutter() {
+  const n = lineCount(editorEl.value);
+  let html = '';
+  for (let i = 1; i <= n; i++) {
+    let cls = 'gline';
+    if (breakpoints.has(i))   cls += ' bp';
+    if (currentLine === i)    cls += ' cur';
+    html += `<div class="${cls}" data-line="${i}">${i}</div>`;
+  }
+  gutterInner.innerHTML = html;
+}
+
+editorEl.addEventListener('input', () => { currentLine = 0; updateGutter(); });
+editorEl.addEventListener('scroll', () => {
+  gutterInner.style.transform = `translateY(${-editorEl.scrollTop}px)`;
+});
+
+gutterEl.addEventListener('click', (e) => {
+  const t = e.target.closest('.gline');
+  if (!t) return;
+  const ln = parseInt(t.dataset.line, 10);
+  if (!ln) return;
+  if (breakpoints.has(ln)) breakpoints.delete(ln);
+  else                     breakpoints.add(ln);
+  // 実行中なら interpreter にも反映
+  if (currentInterp) currentInterp.setBreakpoints([...breakpoints]);
+  updateGutter();
+});
+
+function clearBP() {
+  breakpoints.clear();
+  if (currentInterp) currentInterp.setBreakpoints([]);
+  updateGutter();
+}
+
+function getCaretLine() {
+  const v = editorEl.value;
+  const p = editorEl.selectionStart;
+  let ln = 1;
+  for (let i = 0; i < p; i++) if (v[i] === '\n') ln++;
+  return ln;
+}
+
+function scrollEditorToLine(line) {
+  // line は 1-based
+  const lineHeight = 21;
+  const padding    = 10;
+  const target = (line - 1) * lineHeight + padding;
+  // 表示エリアの 1/3 付近に来るようにする
+  const view  = editorEl.clientHeight;
+  const desired = Math.max(0, target - view * 0.33);
+  if (target < editorEl.scrollTop || target > editorEl.scrollTop + view - lineHeight) {
+    editorEl.scrollTop = desired;
+    gutterInner.style.transform = `translateY(${-editorEl.scrollTop}px)`;
+  }
+}
+
+/* ============================================================
+ *  Output / input UI
+ * ============================================================ */
+const outEl = document.getElementById('output');
+function appendOut(text, cls) {
+  if (cls) {
+    const span = document.createElement('span');
+    span.className = cls;
+    span.textContent = text;
+    outEl.appendChild(span);
+  } else {
+    outEl.appendChild(document.createTextNode(text));
+  }
+  outEl.scrollTop = outEl.scrollHeight;
+}
+function clearOutput() { outEl.textContent = ''; }
+
+function askInput() {
+  return new Promise((resolve) => {
+    appendOut('? ', 'input');
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.style.background = '#111';
+    inp.style.color       = '#ff8';
+    inp.style.border      = '1px solid #4a6';
+    inp.style.font        = 'inherit';
+    inp.style.padding     = '2px 4px';
+    inp.style.width       = '200px';
+    outEl.appendChild(inp);
+    outEl.appendChild(document.createTextNode('\n'));
+    outEl.scrollTop = outEl.scrollHeight;
+    inp.focus();
+    inp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        const v = inp.value;
+        const span = document.createElement('span');
+        span.className = 'input';
+        span.textContent = v + '\n';
+        inp.replaceWith(span);
+        resolve(v);
+      }
+    });
+  });
+}
+
+/* ============================================================
+ *  Variables / Call stack panels
+ * ============================================================ */
+const varsEl  = document.getElementById('vars');
+const stackEl = document.getElementById('stack');
+const varScopeEl = document.getElementById('varScope');
+
+function fmtValue(v) {
+  if (v === undefined || v === null) return '<span class="empty">未定義</span>';
+  if (typeof v === 'boolean') return v ? '真' : '偽';
+  if (typeof v === 'string')  return '"' + v.replace(/"/g,'\\"') + '"';
+  if (Array.isArray(v))       return fmtArray(v);
+  if (typeof v === 'number')  return Number.isInteger(v) ? v : v.toFixed(6).replace(/\.?0+$/,'');
+  return String(v);
+}
+function fmtArray(a) {
+  if (a.length > 30) return '{' + a.slice(0, 30).map(fmtValue).join(', ') + ', ...(' + a.length + ')}';
+  return '{' + a.map(fmtValue).join(', ') + '}';
+}
+function typeOf(v) {
+  if (Array.isArray(v)) return '配列[' + v.length + ']';
+  if (typeof v === 'number') return Number.isInteger(v) ? '整数' : '実数';
+  if (typeof v === 'string') return '文字列';
+  if (typeof v === 'boolean') return '論理';
+  return '';
+}
+
+function renderVars(snap) {
+  if (!snap) {
+    varsEl.innerHTML = '<div class="empty">（実行中・未開始）</div>';
+    varScopeEl.textContent = '— 停止時に表示';
+    return;
+  }
+  let html = '';
+  if (snap.local) {
+    html += `<div class="scope-title">▼ ローカル: ${snap.local.name}</div>`;
+    html += renderScope(snap.local.vars);
+    varScopeEl.textContent = '— ' + snap.local.name + '() 内';
+  } else {
+    varScopeEl.textContent = '— グローバル';
+  }
+  html += `<div class="scope-title">▼ グローバル</div>`;
+  html += renderScope(snap.global);
+  varsEl.innerHTML = html;
+}
+
+function renderScope(scope) {
+  const keys = Object.keys(scope).filter(k => k !== '戻り値' || scope['戻り値'] !== 0 || true);
+  if (keys.length === 0) return '<div class="empty">（変数なし）</div>';
+  let html = '<table>';
+  html += '<tr><th>名前</th><th>値</th><th>型</th></tr>';
+  for (const k of keys.sort()) {
+    const v = scope[k];
+    html += `<tr>
+      <td class="vname">${escapeHtml(k)}</td>
+      <td class="vval">${fmtValue(v)}</td>
+      <td class="vtype">${typeOf(v)}</td>
+    </tr>`;
+  }
+  html += '</table>';
+  return html;
+}
+
+function renderStack(stack) {
+  if (!stack || stack.length === 0) {
+    stackEl.innerHTML = '<div class="empty">—</div>';
+    return;
+  }
+  let html = '';
+  // 新しいフレームを上に
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const f = stack[i];
+    const top = (i === stack.length - 1) ? ' top' : '';
+    const args = (f.args && f.args.length) ? '(' + f.args.map(fmtValue).join(', ') + ')' : '';
+    html += `<div class="frame${top}">
+      <span class="fname">${escapeHtml(f.name)}${args}</span>
+      <span class="fline">行 ${f.line}</span>
+    </div>`;
+  }
+  stackEl.innerHTML = html;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+/* ============================================================
+ *  Run / Debug control
+ * ============================================================ */
+let currentInterp = null;
+let isPaused      = false;
+let isDebug       = false;
+
+function setRunningState({running, paused, debug}) {
+  document.getElementById('btnRun'  ).disabled = !!running;
+  document.getElementById('btnDebug').disabled = !!running;
+  document.getElementById('btnStep').disabled  = !(running && paused && debug);
+  document.getElementById('btnOver').disabled  = !(running && paused && debug);
+  document.getElementById('btnCont').disabled  = !(running && paused && debug);
+  document.getElementById('btnStop').disabled  = !running;
+}
+
+async function runProgram(debug) {
+  if (currentInterp) currentInterp.stop();
+  clearOutput();
+  isDebug = !!debug;
+  isPaused = false;
+  currentLine = 0;
+  updateGutter();
+
+  const src = editorEl.value;
+  appendOut(debug ? '--- デバッグ開始 ---\n' : '--- 実行開始 ---\n', 'info');
+
+  const interp = new DNCL.Interpreter({
+    print: (s) => appendOut(s),
+    input: askInput,
+    debugMode: !!debug,
+    breakpoints: [...breakpoints],
+    maxSteps: 50_000_000,
+    onPause: (ev) => {
+      isPaused = true;
+      currentLine = ev.line;
+      updateGutter();
+      scrollEditorToLine(ev.line);
+      renderVars(ev.vars);
+      renderStack(ev.callStack);
+      appendOut(`[停止] 行 ${ev.line}\n`, 'pause');
+      setRunningState({running:true, paused:true, debug:isDebug});
+    },
+    onResume: () => {
+      isPaused = false;
+      setRunningState({running:true, paused:false, debug:isDebug});
+    }
+  });
+  currentInterp = interp;
+  if (debug) interp.stepMode = true;   // 1行目で停止
+  setRunningState({running:true, paused:false, debug:isDebug});
+
+  try {
+    const t0 = performance.now();
+    await interp.run(src);
+    const t1 = performance.now();
+    appendOut(`\n--- 実行終了 (${(t1-t0).toFixed(1)} ms) ---\n`, 'info');
+  } catch (e) {
+    appendOut('\n[エラー] ' + (e && e.message ? e.message : e) + '\n', 'err');
+  } finally {
+    if (currentInterp === interp) currentInterp = null;
+    isPaused = false;
+    isDebug  = false;
+    currentLine = 0;
+    updateGutter();
+    setRunningState({running:false, paused:false, debug:false});
+  }
+}
+
+function dbgStep()     { if (currentInterp && isPaused) currentInterp.debugStep();     }
+function dbgStepOver() { if (currentInterp && isPaused) currentInterp.debugStepOver(); }
+function dbgContinue() { if (currentInterp && isPaused) currentInterp.debugContinue(); }
+function stopProgram() {
+  if (currentInterp) {
+    currentInterp.stop();
+    appendOut('\n[停止しました]\n', 'err');
+  }
+}
+
+/* ============================================================
+ *  Sample loading
+ * ============================================================ */
+function loadSample(key, ev) {
+  if (currentInterp) { stopProgram(); }
+  editorEl.value = SAMPLES[key] || '';
+  document.querySelectorAll('#toolbar button').forEach(b => b.classList.remove('active'));
+  if (ev && ev.currentTarget) ev.currentTarget.classList.add('active');
+  currentLine = 0;
+  // 別のプログラムに切り替えたら BP は維持しないほうが分かりやすい
+  breakpoints.clear();
+  updateGutter();
+  renderVars(null);
+  renderStack(null);
+}
+
+/* ============================================================
+ *  Keyboard shortcuts
+ * ============================================================ */
+window.addEventListener('keydown', (e) => {
+  // F5: Run
+  if (e.key === 'F5') { e.preventDefault(); runProgram(false); return; }
+  // F9: Toggle breakpoint at caret line (only when editor is focused)
+  if (e.key === 'F9' && document.activeElement === editorEl) {
+    e.preventDefault();
+    const ln = getCaretLine();
+    if (breakpoints.has(ln)) breakpoints.delete(ln);
+    else breakpoints.add(ln);
+    if (currentInterp) currentInterp.setBreakpoints([...breakpoints]);
+    updateGutter();
+    return;
+  }
+  // F10: step over
+  if (e.key === 'F10') { e.preventDefault(); dbgStepOver(); return; }
+  // F11: step into
+  if (e.key === 'F11') { e.preventDefault(); dbgStep(); return; }
+  // Ctrl+Enter: Run
+  if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); runProgram(false); return; }
+});
+
+/* ============================================================
+ *  Boot
+ * ============================================================ */
+editorEl.value = DEFAULT;
+updateGutter();
+renderVars(null);
+renderStack(null);
+setRunningState({running:false, paused:false, debug:false});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Editor / OS
+*~
+*.bak
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node (テスト用に万一使った場合)
+node_modules/
+npm-debug.log*
+
+# Backup
+*.before-redesign-*
